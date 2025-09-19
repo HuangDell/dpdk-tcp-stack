@@ -4,10 +4,21 @@
 
 #include <stdio.h>
 #include <arpa/inet.h>
+#include "protocols/protocol_parser.h"
+#include "protocols/protocol_handler.h"
 
 #define NUM_MBUFS (4096-1)
 
 #define BURST_SIZE	32
+
+extern parse_result_t ethernet_parser(struct proto_context *ctx, void *user_data);
+extern parse_result_t ipv4_parser(struct proto_context *ctx, void *user_data);
+extern parse_result_t udp_parser(struct proto_context *ctx, void *user_data);
+extern parse_result_t tcp_parser(struct proto_context *ctx, void *user_data);
+extern parse_result_t arp_parser(struct proto_context *ctx, void *user_data);
+
+extern handle_result_t arp_handler(struct rte_mempool *mbuf_pool, struct proto_context *ctx, void *user_data);
+
 
 int gDpdkPortId = 0;
 
@@ -26,26 +37,84 @@ static void ng_init_port(struct rte_mempool *mbuf_pool) {
 	rte_eth_dev_info_get(gDpdkPortId, &dev_info); //
 	
 	const int num_rx_queues = 1;
-	const int num_tx_queues = 0;
+	const int num_tx_queues = 1;
 	struct rte_eth_conf port_conf = port_conf_default;
 	rte_eth_dev_configure(gDpdkPortId, num_rx_queues, num_tx_queues, &port_conf);
 
 
-	if (rte_eth_rx_queue_setup(gDpdkPortId, 0 , 128, 
+	if (rte_eth_rx_queue_setup(gDpdkPortId, 0 , 1024, 
 		rte_eth_dev_socket_id(gDpdkPortId),NULL, mbuf_pool) < 0) {
 
 		rte_exit(EXIT_FAILURE, "Could not setup RX queue\n");
 
 	}
 
+	if (rte_eth_tx_queue_setup(gDpdkPortId, 0 , 1024, 
+		rte_eth_dev_socket_id(gDpdkPortId), NULL) < 0) {
+		
+		rte_exit(EXIT_FAILURE, "Could not setup TX queue\n");
+	}
+
+
 	if (rte_eth_dev_start(gDpdkPortId) < 0 ) {
 		rte_exit(EXIT_FAILURE, "Could not start\n");
 	}
 
-	
-
 }
 
+static void register_all_parsers(void) {
+    // L2层解析器
+    register_protocol_parser("ethernet", PROTO_LAYER_L2, 0, ethernet_parser, NULL, 100);
+    
+    // L3层解析器
+    register_protocol_parser("arp", PROTO_LAYER_L3, RTE_ETHER_TYPE_ARP, arp_parser, NULL, 100);
+    register_protocol_parser("ipv4", PROTO_LAYER_L3, RTE_ETHER_TYPE_IPV4, ipv4_parser, NULL, 100);
+    
+    // L4层解析器
+    register_protocol_parser("udp", PROTO_LAYER_L4, IPPROTO_UDP, udp_parser, NULL, 100);
+    register_protocol_parser("tcp", PROTO_LAYER_L4, IPPROTO_TCP, tcp_parser, NULL, 100);
+    
+}
+
+static void register_all_handlers(void) {
+    register_protocol_handler("arp",RTE_ETHER_TYPE_ARP,arp_handler,NULL,100);
+}
+
+void packet_handler_main_loop(struct rte_mempool *mbuf_pool,uint16_t port_id) {
+    struct rte_mbuf *mbufs[BURST_SIZE];
+    
+    printf("Starting packet handler with protocol parser framework\n");
+    
+    while (1) {
+        unsigned num_recvd = rte_eth_rx_burst(port_id, 0, mbufs, BURST_SIZE);
+        
+        for (unsigned i = 0; i < num_recvd; i++) {
+            printf("\n--- Parsing packet %u ---\n", i);
+            struct proto_context *result = parse_packet(mbufs[i]);
+            
+            switch (result->result) {
+                case PARSE_SUCCESS:
+                    handle_result_t handle_result = handle_packet(mbuf_pool,result);
+                    break;
+                case PARSE_STOP:
+                    printf("Packet parsed successfully\n");
+                    break;
+                case PARSE_ERROR:
+                    printf("Parse error occurred\n");
+                    break;
+                case PARSE_INSUFFICIENT:
+                    printf("Insufficient data\n");
+                    break;
+                default:
+                    printf("Unknown parse result\n");
+                    break;
+            }
+
+            destroy_proto_context(result);
+            rte_pktmbuf_free(mbufs[i]);
+        }
+    }
+}
 
 int main(int argc, char *argv[]) {
 
@@ -62,50 +131,26 @@ int main(int argc, char *argv[]) {
 
 	ng_init_port(mbuf_pool);
 
-	while (1) {
+	if (protocol_parser_init() < 0) {
+        rte_exit(EXIT_FAILURE, "Failed to initialize protocol parser\n");
+    }
 
-		struct rte_mbuf *mbufs[BURST_SIZE];
-		unsigned num_recvd = rte_eth_rx_burst(gDpdkPortId, 0, mbufs, BURST_SIZE);
-		if (num_recvd > BURST_SIZE) {
-			rte_exit(EXIT_FAILURE, "Error receiving from eth\n");
-		}
+	if (protocol_handler_init() < 0) {
+        rte_exit(EXIT_FAILURE, "Failed to initialize protocol handler\n");
+    }
+    
 
-		unsigned i = 0;
-		for (i = 0;i < num_recvd;i ++) {
+    // 注册所有协议解析器
+    register_all_parsers();
 
-			struct rte_ether_hdr *ehdr = rte_pktmbuf_mtod(mbufs[i], struct rte_ether_hdr*);
-			if (ehdr->ether_type != rte_cpu_to_be_16(RTE_ETHER_TYPE_IPV4)) {
-				continue;
-			}
-			
-			char mac_str[RTE_ETHER_ADDR_FMT_SIZE];
-			rte_ether_format_addr(mac_str, RTE_ETHER_ADDR_FMT_SIZE, &ehdr->d_addr);
-			printf("mac dst: %s\n", mac_str);
+    register_all_handlers();
+    
+    // 注册清理函数
+    atexit(protocol_parser_cleanup);
+    
+    // 启动处理循环
+    packet_handler_main_loop(mbuf_pool,gDpdkPortId);
 
-			struct rte_ipv4_hdr *iphdr =  rte_pktmbuf_mtod_offset(mbufs[i], struct rte_ipv4_hdr *, 
-				sizeof(struct rte_ether_hdr));
-			
-			if (iphdr->next_proto_id == IPPROTO_UDP) {
-
-				struct rte_udp_hdr *udphdr = (struct rte_udp_hdr *)(iphdr + 1);
-
-				uint16_t length = ntohs(udphdr->dgram_len);
-				*((char*)udphdr + length) = '\0';
-
-				struct in_addr addr;
-				addr.s_addr = iphdr->src_addr;
-				printf("src: %s:%d, ", inet_ntoa(addr), ntohs(udphdr->src_port));
-
-				addr.s_addr = iphdr->dst_addr;
-				printf("dst: %s:%d, %s\n", inet_ntoa(addr), ntohs(udphdr->dst_port), 
-					(char *)(udphdr+1));
-
-				rte_pktmbuf_free(mbufs[i]);
-			}
-			
-		}
-
-	}
 
 }
 
