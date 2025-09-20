@@ -13,11 +13,13 @@
 
 extern parse_result_t ethernet_parser(struct proto_context *ctx, void *user_data);
 extern parse_result_t ipv4_parser(struct proto_context *ctx, void *user_data);
+extern parse_result_t icmp_parser(struct proto_context *ctx, void *user_data);
 extern parse_result_t udp_parser(struct proto_context *ctx, void *user_data);
 extern parse_result_t tcp_parser(struct proto_context *ctx, void *user_data);
 extern parse_result_t arp_parser(struct proto_context *ctx, void *user_data);
 
 extern handle_result_t arp_handler(struct rte_mempool *mbuf_pool, struct proto_context *ctx, void *user_data);
+handle_result_t icmp_handler(struct rte_mempool *mbuf_pool, struct proto_context *ctx, void *user_data);
 
 
 int gDpdkPortId = 0;
@@ -71,6 +73,7 @@ static void register_all_parsers(void) {
     register_protocol_parser("ipv4", PROTO_LAYER_L3, RTE_ETHER_TYPE_IPV4, ipv4_parser, NULL, 100);
     
     // L4层解析器
+    register_protocol_parser("icmp", PROTO_LAYER_L4, IPPROTO_ICMP, icmp_parser,NULL,100);
     register_protocol_parser("udp", PROTO_LAYER_L4, IPPROTO_UDP, udp_parser, NULL, 100);
     register_protocol_parser("tcp", PROTO_LAYER_L4, IPPROTO_TCP, tcp_parser, NULL, 100);
     
@@ -78,6 +81,9 @@ static void register_all_parsers(void) {
 
 static void register_all_handlers(void) {
     register_protocol_handler("arp",RTE_ETHER_TYPE_ARP,arp_handler,NULL,100);
+
+    register_protocol_handler("icmp",IPPROTO_ICMP,icmp_handler,NULL,100);
+
 }
 
 void packet_handler_main_loop(struct rte_mempool *mbuf_pool,uint16_t port_id) {
@@ -89,15 +95,13 @@ void packet_handler_main_loop(struct rte_mempool *mbuf_pool,uint16_t port_id) {
         unsigned num_recvd = rte_eth_rx_burst(port_id, 0, mbufs, BURST_SIZE);
         
         for (unsigned i = 0; i < num_recvd; i++) {
-            printf("\n--- Parsing packet %u ---\n", i);
+            printf("\n--- Handle packet %u ---\n", i);
             struct proto_context *result = parse_packet(mbufs[i]);
             
             switch (result->result) {
                 case PARSE_SUCCESS:
-                    handle_result_t handle_result = handle_packet(mbuf_pool,result);
-                    break;
                 case PARSE_STOP:
-                    printf("Packet parsed successfully\n");
+                    handle_result_t handle_result = handle_packet(mbuf_pool,result);
                     break;
                 case PARSE_ERROR:
                     printf("Parse error occurred\n");
@@ -124,7 +128,7 @@ int main(int argc, char *argv[]) {
 	}
 
 	struct rte_mempool *mbuf_pool = rte_pktmbuf_pool_create("mbuf pool", NUM_MBUFS,
-		0, 0, RTE_MBUF_DEFAULT_BUF_SIZE, rte_socket_id());
+		256, 0, RTE_MBUF_DEFAULT_BUF_SIZE, rte_socket_id());
 	if (mbuf_pool == NULL) {
 		rte_exit(EXIT_FAILURE, "Could not create mbuf pool\n");
 	}

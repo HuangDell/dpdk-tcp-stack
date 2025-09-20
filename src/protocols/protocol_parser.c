@@ -79,7 +79,7 @@ int register_protocol_parser(const char *name, proto_layer_t layer, uint16_t pro
         }
     }
     
-    printf("Registered parser '%s' for layer %d, proto_id 0x%x\n", name, layer, proto_id);
+    DEBUG_PRINT("Registered parser '%s' for layer %d, proto_id 0x%x", name, layer, proto_id);
     return 0;
 }
 

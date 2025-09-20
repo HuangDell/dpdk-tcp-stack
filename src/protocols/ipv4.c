@@ -1,6 +1,7 @@
 #include <rte_ip.h>
 #include <arpa/inet.h>
 #include "protocols/protocol_parser.h"
+#include "utils/log.h"
 
 parse_result_t ipv4_parser(struct proto_context *ctx, void *user_data) {
     if (ctx->remaining < sizeof(struct rte_ipv4_hdr)) {
@@ -31,10 +32,12 @@ parse_result_t ipv4_parser(struct proto_context *ctx, void *user_data) {
         return PARSE_ERROR;
     }
     
-    struct in_addr src_addr = {.s_addr = ip_hdr->src_addr};
-    struct in_addr dst_addr = {.s_addr = ip_hdr->dst_addr};
-    printf("IPv4: src=%s, dst=%s, proto=%u, len=%u\n",
-           inet_ntoa(src_addr), inet_ntoa(dst_addr), ip_hdr->next_proto_id,
+    char sip_str[INET_ADDRSTRLEN];
+    char tip_str[INET_ADDRSTRLEN];
+    inet_ntop(AF_INET, &ip_hdr->src_addr, sip_str, INET_ADDRSTRLEN);
+    inet_ntop(AF_INET, &ip_hdr->dst_addr, tip_str, INET_ADDRSTRLEN);
+    DEBUG_PRINT("IPv4: src=%s, dst=%s, proto=%u, len=%u",
+           sip_str, tip_str, ip_hdr->next_proto_id,
            rte_be_to_cpu_16(ip_hdr->total_length));
     
     return PARSE_SUCCESS;

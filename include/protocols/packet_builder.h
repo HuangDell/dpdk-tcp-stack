@@ -24,12 +24,14 @@ struct pkt_builder {
     struct rte_arp_hdr* arp_hdr;
     struct rte_ipv4_hdr* ipv4_hdr;
     struct rte_udp_hdr* udp_hdr;
+    struct rte_icmp_hdr* icmp_hdr;
     
     // 状态标志
     uint8_t has_ether:1;
     uint8_t has_arp:1;
     uint8_t has_ipv4:1;
     uint8_t has_udp:1;
+    uint8_t has_icmp:1;
 };
 
 // 函数声明
@@ -47,12 +49,19 @@ int pkt_builder_add_ipv4(struct pkt_builder* builder,
                         uint32_t src_ip,
                         uint32_t dst_ip, 
                         uint8_t protocol);
+int pkt_builder_add_icmp(struct pkt_builder *builder,
+                         uint8_t icmp_type,
+                         uint8_t icmp_code,
+                         uint16_t icmp_id,
+                         uint16_t icmp_seq);
 int pkt_builder_add_udp(struct pkt_builder* builder,
                        uint16_t src_port,
                        uint16_t dst_port);
 int pkt_builder_add_payload(struct pkt_builder* builder,
                            const uint8_t* payload,
                            uint16_t payload_len);
+
+
 struct rte_mbuf* pkt_builder_finalize(struct pkt_builder* builder);
 
 #endif

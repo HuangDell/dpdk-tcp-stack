@@ -30,7 +30,7 @@ parse_result_t ethernet_parser(struct proto_context *ctx, void *user_data) {
         return PARSE_ERROR;
     }
     
-    DEBUG_PRINT("Ethernet: src=%02x:%02x:%02x:%02x:%02x:%02x, dst=%02x:%02x:%02x:%02x:%02x:%02x, type=0x%04x\n",
+    DEBUG_PRINT("Ethernet: src=%02x:%02x:%02x:%02x:%02x:%02x, dst=%02x:%02x:%02x:%02x:%02x:%02x, type=0x%04x",
            eth_hdr->s_addr.addr_bytes[0], eth_hdr->s_addr.addr_bytes[1], eth_hdr->s_addr.addr_bytes[2],
            eth_hdr->s_addr.addr_bytes[3], eth_hdr->s_addr.addr_bytes[4], eth_hdr->s_addr.addr_bytes[5],
            eth_hdr->d_addr.addr_bytes[0], eth_hdr->d_addr.addr_bytes[1], eth_hdr->d_addr.addr_bytes[2],

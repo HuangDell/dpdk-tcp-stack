@@ -11,28 +11,29 @@ extern uint32_t localIP;
 
 parse_result_t arp_parser(struct proto_context *ctx, void *user_data){
     if (ctx->remaining < sizeof(struct rte_arp_hdr)) {
+        DEBUG_PRINT("ARP: Insufficient data for ARP header (need %lu, have %u)\n", 
+            sizeof(struct rte_arp_hdr), ctx->remaining);
         return PARSE_INSUFFICIENT;
     }
 
     struct rte_arp_hdr *arp_hdr = (struct rte_arp_hdr *) ctx->data;
     set_layer_data(ctx,PROTO_LAYER_L3, arp_hdr);
 
-    char sender_mac_addr[RTE_ETHER_ADDR_FMT_SIZE];
-    char target_mac_addr[RTE_ETHER_ADDR_FMT_SIZE];
-
-    char sip_str[INET_ADDRSTRLEN];
-    char tip_str[INET_ADDRSTRLEN];
-    
-    rte_ether_format_addr(sender_mac_addr,RTE_ETHER_ADDR_FMT_SIZE,&arp_hdr->arp_data.arp_sha);
-    rte_ether_format_addr(target_mac_addr,RTE_ETHER_ADDR_FMT_SIZE,&arp_hdr->arp_data.arp_tha);
-
-    inet_ntop(AF_INET, &arp_hdr->arp_data.arp_sip, sip_str, INET_ADDRSTRLEN);
-    inet_ntop(AF_INET, &arp_hdr->arp_data.arp_tip, tip_str, INET_ADDRSTRLEN);
-
     if(ntohl(arp_hdr->arp_data.arp_tip)==localIP)
     {
-        DEBUG_PRINT("ARP Parser\nSrc.MAC Addr %s Src.IP Addr %s\n"
-            "Dst.MAC Addr %s Dst.IP Addr %s\n",
+        char sender_mac_addr[RTE_ETHER_ADDR_FMT_SIZE];
+        char target_mac_addr[RTE_ETHER_ADDR_FMT_SIZE];
+
+        char sip_str[INET_ADDRSTRLEN];
+        char tip_str[INET_ADDRSTRLEN];
+        
+        rte_ether_format_addr(sender_mac_addr,RTE_ETHER_ADDR_FMT_SIZE,&arp_hdr->arp_data.arp_sha);
+        rte_ether_format_addr(target_mac_addr,RTE_ETHER_ADDR_FMT_SIZE,&arp_hdr->arp_data.arp_tha);
+
+        inet_ntop(AF_INET, &arp_hdr->arp_data.arp_sip, sip_str, INET_ADDRSTRLEN);
+        inet_ntop(AF_INET, &arp_hdr->arp_data.arp_tip, tip_str, INET_ADDRSTRLEN);
+        DEBUG_PRINT("ARP Parser src.mac=%s src.ip=%s "
+            "dst.mac=%s dst.ip=%s",
             sender_mac_addr,sip_str,target_mac_addr,tip_str);
     }
 
@@ -46,24 +47,24 @@ handle_result_t arp_handler(struct rte_mempool *mbuf_pool, struct proto_context 
 
     struct rte_arp_hdr *arp = (struct rte_arp_hdr *)(eth + 1);
 
-    char tip_str[INET_ADDRSTRLEN];
-    inet_ntop(AF_INET, &arp->arp_data.arp_tip, tip_str, INET_ADDRSTRLEN); 
-
     // 不响应非本机ARP REQUEST
     if(ntohs(arp->arp_opcode)!=RTE_ARP_OP_REQUEST || ntohl(arp->arp_data.arp_tip)!=localIP){
         DEBUG_PRINT("Discard ARP REQUEST");
+        pkt_builder_destroy(builder);
         return HANDLE_SUCCESS;
     }
     
 
     if(pkt_builder_add_ether(builder,localMac,eth->s_addr.addr_bytes,RTE_ETHER_TYPE_ARP))
     {
-        DEBUG_PRINT("ARP HANDLER: Error with pkt_builder_add_ether");
+        DEBUG_PRINT("Error with pkt_builder_add_ether");
+        pkt_builder_destroy(builder);
         return HANDLE_ERROR;
     }
     if(pkt_builder_add_arp(builder,RTE_ARP_OP_REPLY,localMac,eth->s_addr.addr_bytes,htonl(localIP),arp->arp_data.arp_sip))
     {
-        DEBUG_PRINT("ARP HANDLER: Error with pkt_builder_add_arp");
+        DEBUG_PRINT("Error with pkt_builder_add_arp");
+        pkt_builder_destroy(builder);
         return HANDLE_ERROR;
     }
 

@@ -2,6 +2,7 @@
 #include "protocols/packet_builder.h"
 #include <rte_ethdev.h>
 #include <stdlib.h>
+#include "utils/log.h"
 
 uint8_t localMac[RTE_ETHER_ADDR_LEN] = {0x00, 0x0c, 0x29, 0x4a, 0x41, 0x9a};
 uint32_t localIP = RTE_IPV4(192,168,31,66);
@@ -12,7 +13,7 @@ struct pkt_builder* pkt_builder_create(struct rte_mempool* pool) {
         return NULL;
     }
     
-    struct pkt_builder* builder = malloc(sizeof(struct pkt_builder));
+    struct pkt_builder* builder = calloc(1,sizeof(struct pkt_builder));
     if (unlikely(builder == NULL)) {
         return NULL;
     }
@@ -26,16 +27,6 @@ struct pkt_builder* pkt_builder_create(struct rte_mempool* pool) {
     
     // 初始化构建器
     builder->data = rte_pktmbuf_mtod(builder->mbuf, uint8_t*);
-    builder->current_offset = 0;
-    builder->total_len = 0;
-    builder->eth_hdr = NULL;
-    builder->arp_hdr = NULL;
-    builder->ipv4_hdr = NULL;
-    builder->udp_hdr = NULL;
-    builder->has_ether = 0;
-    builder->has_arp = 0;
-    builder->has_ipv4 = 0;
-    builder->has_udp = 0;
     
     return builder;
 }
@@ -149,6 +140,37 @@ int pkt_builder_add_ipv4(struct pkt_builder* builder,
     return 0;
 }
 
+// 添加ICMP头
+int pkt_builder_add_icmp(struct pkt_builder *builder, uint8_t icmp_type, uint8_t icmp_code, uint16_t icmp_id, uint16_t icmp_seq)
+{
+    if (unlikely(builder == NULL || builder->has_icmp || !builder->has_ipv4)) {
+        printf("here\n");
+        return -1;
+    }
+    
+    // 检查空间是否足够
+    if (builder->current_offset + sizeof(struct rte_icmp_hdr) > 
+        rte_pktmbuf_tailroom(builder->mbuf)) {
+        return -2;
+    }
+    
+    // 获取ICMP头位置
+    builder->icmp_hdr = (struct rte_icmp_hdr*)(builder->data + builder->current_offset);
+    
+    // 设置ICMP头字段
+    builder->icmp_hdr->icmp_type = icmp_type;
+    builder->icmp_hdr->icmp_code = icmp_code;
+    builder->icmp_hdr->icmp_cksum = 0;          // 稍后计算校验和
+    builder->icmp_hdr->icmp_ident = icmp_id;
+    builder->icmp_hdr->icmp_seq_nb = icmp_seq;
+    
+    // 更新状态
+    builder->current_offset += sizeof(struct rte_icmp_hdr);
+    builder->has_icmp = 1;
+    
+    return 0;
+} 
+
 // 添加UDP头
 int pkt_builder_add_udp(struct pkt_builder* builder,
                        uint16_t src_port,
@@ -229,6 +251,22 @@ struct rte_mbuf* pkt_builder_finalize(struct pkt_builder* builder) {
         builder->ipv4_hdr->hdr_checksum = 0;
         builder->ipv4_hdr->hdr_checksum = rte_ipv4_cksum(builder->ipv4_hdr);
     }
+
+    // 计算ICMP校验和（如果有ICMP头）
+    if (builder->has_icmp && builder->icmp_hdr) {
+        builder->icmp_hdr->icmp_cksum = 0;
+        
+        // 计算ICMP校验和，包括ICMP头和载荷
+        uint16_t icmp_len = builder->total_len - 
+                            sizeof(struct rte_ether_hdr) - 
+                            sizeof(struct rte_ipv4_hdr);
+        
+        // 使用DPDK的校验和计算函数
+        builder->icmp_hdr->icmp_cksum = ~rte_raw_cksum(builder->icmp_hdr, icmp_len);
+        if (builder->icmp_hdr->icmp_cksum == 0) {
+            builder->icmp_hdr->icmp_cksum = 0xFFFF;
+        }
+    }
     
     // 设置mbuf长度
     builder->mbuf->data_len = builder->total_len;
@@ -237,6 +275,14 @@ struct rte_mbuf* pkt_builder_finalize(struct pkt_builder* builder) {
     // 返回mbuf并清空构建器中的引用（避免重复释放）
     struct rte_mbuf* result = builder->mbuf;
     builder->mbuf = NULL;   
-    rte_eth_tx_burst(0,0,&result,1);    // 会自动释放mbuf
+    uint16_t counter = rte_eth_tx_burst(0,0,&result,1);    // 会自动释放mbuf
+    if(counter!=1)
+    {
+        DEBUG_PRINT("SEND ERROR");
+        rte_pktmbuf_free(result);
+        return NULL;
+    }
+
+    DEBUG_PRINT("SEND SUCCESSFULLY");
     return result;
 }

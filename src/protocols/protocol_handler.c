@@ -60,7 +60,7 @@ int register_protocol_handler(const char *name, uint16_t proto_id, protocol_hand
         }
     }
 
-    DEBUG_PRINT("Registered handler '%s', proto_id 0x%x\n", name, proto_id);
+    DEBUG_PRINT("Registered handler '%s', proto_id 0x%x", name, proto_id);
     return 0;
 }
 
