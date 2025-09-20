@@ -4,6 +4,7 @@
 #include "protocols/protocol_handler.h"
 #include "protocols/packet_builder.h"
 #include "utils/log.h"
+#include "utils/arp_table.h"
 
 extern uint8_t localMac[RTE_ETHER_ADDR_LEN];
 extern uint32_t localIP;
@@ -21,8 +22,7 @@ static int verify_icmp_checksum(struct rte_icmp_hdr *icmp_hdr, uint16_t icmp_len
     return (orig_checksum == calculated) ? 0 : -1;
 }
 
-parse_result_t icmp_parser(struct proto_context *ctx, void *user_data) {
-    (void)user_data; // 未使用参数
+parse_result_t icmp_parser(struct proto_context *ctx) {
     
     // 检查是否有足够的数据解析ICMP头
     if (ctx->remaining < sizeof(struct rte_icmp_hdr)) {
@@ -45,7 +45,7 @@ parse_result_t icmp_parser(struct proto_context *ctx, void *user_data) {
     return PARSE_STOP;
 }
 
-handle_result_t icmp_handler(struct rte_mempool *mbuf_pool, struct proto_context *ctx, void *user_data){
+handle_result_t icmp_handler(struct rte_mempool *mbuf_pool, struct proto_context *ctx){
     struct pkt_builder *builder = pkt_builder_create(mbuf_pool);
 
     struct rte_ether_hdr *eth = (struct rte_ether_hdr *)rte_pktmbuf_mtod(ctx->mbuf, uint8_t*);
@@ -66,6 +66,7 @@ handle_result_t icmp_handler(struct rte_mempool *mbuf_pool, struct proto_context
         return HANDLE_SUCCESS;
     }
 
+    //arp_table_insert(ntohl(ip->src_addr),&eth->s_addr);
 
     if(pkt_builder_add_ether(builder,localMac,eth->s_addr.addr_bytes,RTE_ETHER_TYPE_IPV4))
     {

@@ -37,7 +37,7 @@ include_directories(
 link_directories(/usr/lib/x86_64-linux-gnu)
 
 # 递归搜索所有子目录的源文件
-file(GLOB SOURCES "${CMAKE_SOURCE_DIR}/src/*.c" "${CMAKE_SOURCE_DIR}/src/protocols/*.c")
+file(GLOB SOURCES "${CMAKE_SOURCE_DIR}/src/*.c" "${CMAKE_SOURCE_DIR}/src/protocols/*.c"  "${CMAKE_SOURCE_DIR}/src/utils/*.c" "${CMAKE_SOURCE_DIR}/src/apps/*.c")
 
 # 创建可执行文件
 add_executable(${PROJECT_NAME} ${SOURCES})

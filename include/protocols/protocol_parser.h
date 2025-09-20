@@ -36,11 +36,13 @@ struct proto_context {
     uint16_t proto_id;              // 上层协议指示的协议ID
     void *layer_data[8];            // 各层解析结果存储
     uint64_t flags;                 // 解析标志位
+    void *payload;
+    uint32_t payload_len;
     parse_result_t result;
 };
 
 // 协议解析器函数类型
-typedef parse_result_t (*protocol_parser_func_t)(struct proto_context *ctx, void *user_data);
+typedef parse_result_t (*protocol_parser_func_t)(struct proto_context *ctx);
 
 // 协议解析器结构
 struct protocol_parser {
@@ -48,7 +50,6 @@ struct protocol_parser {
     proto_layer_t layer;                    // 所属层级
     uint16_t proto_id;                      // 协议ID (0表示通用解析器)
     protocol_parser_func_t parse_func;      // 解析函数
-    void *user_data;                        // 用户数据
     uint32_t priority;                      // 优先级 (数值越小优先级越高)
     uint8_t enabled;                        // 是否启用
 };
@@ -64,7 +65,7 @@ struct parse_engine {
 int protocol_parser_init(void);
 void protocol_parser_cleanup(void);
 int register_protocol_parser(const char *name, proto_layer_t layer, uint16_t proto_id,
-                            protocol_parser_func_t parse_func, void *user_data, uint32_t priority);
+                            protocol_parser_func_t parse_func, uint32_t priority);
 int unregister_protocol_parser(const char *name);
 struct proto_context *parse_packet(struct rte_mbuf *mbuf);
 void print_parse_stats(void);

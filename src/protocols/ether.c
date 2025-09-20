@@ -12,7 +12,7 @@
 // }
 
 
-parse_result_t ethernet_parser(struct proto_context *ctx, void *user_data) {
+parse_result_t ethernet_parser(struct proto_context *ctx) {
     if (ctx->remaining < sizeof(struct rte_ether_hdr)) {
         return PARSE_INSUFFICIENT;
     }

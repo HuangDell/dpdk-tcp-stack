@@ -6,20 +6,24 @@
 #include <arpa/inet.h>
 #include "protocols/protocol_parser.h"
 #include "protocols/protocol_handler.h"
+#include "apps/udp_app.h"
+#include "utils/arp_table.h"
+#include <signal.h>
 
 #define NUM_MBUFS (4096-1)
 
 #define BURST_SIZE	32
 
-extern parse_result_t ethernet_parser(struct proto_context *ctx, void *user_data);
-extern parse_result_t ipv4_parser(struct proto_context *ctx, void *user_data);
-extern parse_result_t icmp_parser(struct proto_context *ctx, void *user_data);
-extern parse_result_t udp_parser(struct proto_context *ctx, void *user_data);
-extern parse_result_t tcp_parser(struct proto_context *ctx, void *user_data);
-extern parse_result_t arp_parser(struct proto_context *ctx, void *user_data);
+extern parse_result_t ethernet_parser(struct proto_context *ctx);
+extern parse_result_t ipv4_parser(struct proto_context *ctx);
+extern parse_result_t icmp_parser(struct proto_context *ctx);
+extern parse_result_t udp_parser(struct proto_context *ctx);
+extern parse_result_t tcp_parser(struct proto_context *ctx);
+extern parse_result_t arp_parser(struct proto_context *ctx);
 
-extern handle_result_t arp_handler(struct rte_mempool *mbuf_pool, struct proto_context *ctx, void *user_data);
-handle_result_t icmp_handler(struct rte_mempool *mbuf_pool, struct proto_context *ctx, void *user_data);
+extern handle_result_t arp_handler(struct rte_mempool *mbuf_pool, struct proto_context *ctx);
+extern handle_result_t icmp_handler(struct rte_mempool *mbuf_pool, struct proto_context *ctx);
+extern handle_result_t udp_handler(struct rte_mempool *mbuf_pool, struct proto_context *ctx);
 
 
 int gDpdkPortId = 0;
@@ -66,24 +70,36 @@ static void ng_init_port(struct rte_mempool *mbuf_pool) {
 
 static void register_all_parsers(void) {
     // L2层解析器
-    register_protocol_parser("ethernet", PROTO_LAYER_L2, 0, ethernet_parser, NULL, 100);
-    
+    register_protocol_parser("ethernet", PROTO_LAYER_L2, 0, ethernet_parser, 100);
+
     // L3层解析器
-    register_protocol_parser("arp", PROTO_LAYER_L3, RTE_ETHER_TYPE_ARP, arp_parser, NULL, 100);
-    register_protocol_parser("ipv4", PROTO_LAYER_L3, RTE_ETHER_TYPE_IPV4, ipv4_parser, NULL, 100);
+    register_protocol_parser("arp", PROTO_LAYER_L3, RTE_ETHER_TYPE_ARP, arp_parser, 100);
+    register_protocol_parser("ipv4", PROTO_LAYER_L3, RTE_ETHER_TYPE_IPV4, ipv4_parser, 100);
     
     // L4层解析器
-    register_protocol_parser("icmp", PROTO_LAYER_L4, IPPROTO_ICMP, icmp_parser,NULL,100);
-    register_protocol_parser("udp", PROTO_LAYER_L4, IPPROTO_UDP, udp_parser, NULL, 100);
-    register_protocol_parser("tcp", PROTO_LAYER_L4, IPPROTO_TCP, tcp_parser, NULL, 100);
-    
+    register_protocol_parser("icmp", PROTO_LAYER_L4, IPPROTO_ICMP, icmp_parser, 100);
+    register_protocol_parser("udp", PROTO_LAYER_L4, IPPROTO_UDP, udp_parser, 100);
+    register_protocol_parser("tcp", PROTO_LAYER_L4, IPPROTO_TCP, tcp_parser, 100);
 }
 
 static void register_all_handlers(void) {
-    register_protocol_handler("arp",RTE_ETHER_TYPE_ARP,arp_handler,NULL,100);
+    register_protocol_handler("arp",RTE_ETHER_TYPE_ARP,arp_handler,100);
+    register_protocol_handler("icmp",IPPROTO_ICMP,icmp_handler,100);
+    register_protocol_handler("udp",IPPROTO_UDP,udp_handler,100);
 
-    register_protocol_handler("icmp",IPPROTO_ICMP,icmp_handler,NULL,100);
+}
 
+static void create_applications(void){
+    udp_application_init();
+    create_udp_helloworld_application();
+}
+
+static void signal_handler(int sig)
+{
+    printf("Signal %d received\n", sig);
+    // 在信号处理函数中调用清理
+    udp_socket_cleanup();
+    exit(0);  // 正常退出，这样atexit函数也会被调用
 }
 
 void packet_handler_main_loop(struct rte_mempool *mbuf_pool,uint16_t port_id) {
@@ -142,7 +158,11 @@ int main(int argc, char *argv[]) {
 	if (protocol_handler_init() < 0) {
         rte_exit(EXIT_FAILURE, "Failed to initialize protocol handler\n");
     }
-    
+
+    // if (arp_table_init())
+    // {
+    //     rte_exit(EXIT_FAILURE, "Failed to initialize arp table\n");
+    // }
 
     // 注册所有协议解析器
     register_all_parsers();
@@ -151,6 +171,12 @@ int main(int argc, char *argv[]) {
     
     // 注册清理函数
     atexit(protocol_parser_cleanup);
+
+    // 创建应用程序
+    create_applications();
+
+    signal(SIGINT, signal_handler);
+    signal(SIGTERM, signal_handler);
     
     // 启动处理循环
     packet_handler_main_loop(mbuf_pool,gDpdkPortId);

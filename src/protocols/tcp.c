@@ -2,7 +2,7 @@
 #include <rte_tcp.h>
 #include "protocols/protocol_parser.h"
 
-parse_result_t tcp_parser(struct proto_context *ctx, void *user_data) {
+parse_result_t tcp_parser(struct proto_context *ctx) {
     if (ctx->remaining < sizeof(struct rte_tcp_hdr)) {
         return PARSE_INSUFFICIENT;
     }

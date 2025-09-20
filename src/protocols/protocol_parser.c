@@ -38,7 +38,7 @@ void protocol_parser_cleanup(void) {
 
 // 注册协议解析器
 int register_protocol_parser(const char *name, proto_layer_t layer, uint16_t proto_id,
-                            protocol_parser_func_t parse_func, void *user_data, uint32_t priority) {
+                            protocol_parser_func_t parse_func, uint32_t priority) {
     if (!g_engine.initialized || !name || !parse_func) {
         return -1;
     }
@@ -62,7 +62,6 @@ int register_protocol_parser(const char *name, proto_layer_t layer, uint16_t pro
     parser->layer = layer;
     parser->proto_id = proto_id;
     parser->parse_func = parse_func;
-    parser->user_data = user_data;
     parser->priority = priority;
     parser->enabled = 1;
     
@@ -98,6 +97,7 @@ struct proto_context *create_proto_context(struct rte_mbuf *mbuf) {
     ctx->proto_id = 0;
     ctx->flags = 0;
     ctx->result = PARSE_SUCCESS;
+    ctx->payload = NULL;
     memset(ctx->layer_data, 0, sizeof(ctx->layer_data));
     
     return ctx;
@@ -174,7 +174,7 @@ struct proto_context *parse_packet(struct rte_mbuf *mbuf) {
             
             // 调用解析器
             g_stats.parser_calls[i]++;
-            layer_result = parser->parse_func(ctx, parser->user_data);
+            layer_result = parser->parse_func(ctx);
             
             if (layer_result == PARSE_SUCCESS || layer_result == PARSE_STOP) {
                 break; // 解析成功，跳出当前层的解析器循环

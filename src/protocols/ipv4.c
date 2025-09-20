@@ -3,7 +3,7 @@
 #include "protocols/protocol_parser.h"
 #include "utils/log.h"
 
-parse_result_t ipv4_parser(struct proto_context *ctx, void *user_data) {
+parse_result_t ipv4_parser(struct proto_context *ctx) {
     if (ctx->remaining < sizeof(struct rte_ipv4_hdr)) {
         return PARSE_INSUFFICIENT;
     }

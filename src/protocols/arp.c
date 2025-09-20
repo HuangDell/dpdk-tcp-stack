@@ -4,12 +4,13 @@
 #include "protocols/protocol_handler.h"
 #include "protocols/packet_builder.h"
 #include "utils/log.h"
+#include "utils/arp_table.h"
 
 extern uint8_t localMac[RTE_ETHER_ADDR_LEN];
 extern uint32_t localIP;
 
 
-parse_result_t arp_parser(struct proto_context *ctx, void *user_data){
+parse_result_t arp_parser(struct proto_context *ctx){
     if (ctx->remaining < sizeof(struct rte_arp_hdr)) {
         DEBUG_PRINT("ARP: Insufficient data for ARP header (need %lu, have %u)\n", 
             sizeof(struct rte_arp_hdr), ctx->remaining);
@@ -40,7 +41,7 @@ parse_result_t arp_parser(struct proto_context *ctx, void *user_data){
     return PARSE_SUCCESS;
 }
 
-handle_result_t arp_handler(struct rte_mempool *mbuf_pool, struct proto_context *ctx, void *user_data){
+handle_result_t arp_handler(struct rte_mempool *mbuf_pool, struct proto_context *ctx){
     struct pkt_builder *builder = pkt_builder_create(mbuf_pool);
 
     struct rte_ether_hdr *eth = (struct rte_ether_hdr *)rte_pktmbuf_mtod(ctx->mbuf, uint8_t*);
@@ -53,7 +54,8 @@ handle_result_t arp_handler(struct rte_mempool *mbuf_pool, struct proto_context 
         pkt_builder_destroy(builder);
         return HANDLE_SUCCESS;
     }
-    
+
+    //arp_table_insert(ntohl(arp->arp_data.arp_sip),&eth->s_addr);
 
     if(pkt_builder_add_ether(builder,localMac,eth->s_addr.addr_bytes,RTE_ETHER_TYPE_ARP))
     {

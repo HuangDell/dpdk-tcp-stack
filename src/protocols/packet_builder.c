@@ -172,9 +172,10 @@ int pkt_builder_add_icmp(struct pkt_builder *builder, uint8_t icmp_type, uint8_t
 } 
 
 // 添加UDP头
-int pkt_builder_add_udp(struct pkt_builder* builder,
-                       uint16_t src_port,
-                       uint16_t dst_port) {
+int pkt_builder_add_udp(struct pkt_builder *builder,
+                        uint16_t src_port,
+                        uint16_t dst_port)
+{
     if (unlikely(builder == NULL || builder->has_udp || !builder->has_ipv4)) {
         return -1;
     }
@@ -189,8 +190,8 @@ int pkt_builder_add_udp(struct pkt_builder* builder,
     builder->udp_hdr = (struct rte_udp_hdr*)(builder->data + builder->current_offset);
     
     // 设置UDP头字段
-    builder->udp_hdr->src_port = htons(src_port);
-    builder->udp_hdr->dst_port = htons(dst_port);
+    builder->udp_hdr->src_port = src_port;
+    builder->udp_hdr->dst_port = dst_port;
     builder->udp_hdr->dgram_len = 0;            // 稍后设置
     builder->udp_hdr->dgram_cksum = 0;          // 通常可以置0
     
